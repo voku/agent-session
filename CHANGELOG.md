@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- `bin/agent-session` is committed as executable (mode 100755), like the other agent-* binaries. Before, it was 100644, so running `bin/agent-session` directly from a checkout failed with "Permission denied". The `vendor/bin` proxy Composer generates was not affected.
+
 ## 0.7.4 - 2026-11-29
 
 ### Added

@@ -3,6 +3,30 @@
 Lifecycle/orchestration packages should use `SessionStore` directly instead of
 shelling out to the Session CLI or recreating Session storage rules.
 
+## Quick example
+
+```php
+use voku\AgentSession\SessionStatus;
+use voku\AgentSession\SessionStore;
+
+$sessions = new SessionStore();
+
+$session = $sessions->create($sessionsRoot, 'task.042', by: 'codex', baseCommit: 'abc123');
+$sessions->appendRecord($session, 'decision', 'Keep change module-scoped', 'Only touch src/Foo.');
+$session = $sessions->addCheckpoint($session, 'Discovery', 'Located the primary service.');
+
+$active = $sessions->activeForTask($sessionsRoot, 'task.042'); // exactly one open Session, or null
+$sessions->close($active, SessionStatus::DONE);
+```
+
+`create()` refuses a second open governed Session for the same task, and
+`activeForTask()` throws `AmbiguousActiveSession` instead of guessing when it
+finds more than one. The sections below are the full host integration
+contract (allocation rules, handoff projection, validation-evidence selection,
+embedding the CLI).
+
+## Restoring a pruned Session
+
 When durable workflow state already identifies the exact historical Session and
 that pruneable working-memory directory has disappeared, use `rehydrate()` to
 restore **that same Session identity**:
