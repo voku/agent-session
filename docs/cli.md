@@ -21,6 +21,11 @@ agent-session handoff 2026-06-07-remove-session-access --format json
 agent-session prune --keep-days 30 --status done,dropped --dry-run
 ```
 
+`list` without `--task` also prints Sessions whose `session.json` cannot be
+read, with status `unreadable`; `list --task` fails instead, because such a
+Session might belong to that task. `prune` never removes an unreadable Session
+and names each one it skipped.
+
 Use `--root PATH` to point at a sessions directory other than
 `<cwd>/.agent-loop/sessions`. See [UPGRADING.md](../UPGRADING.md) for the move
 away from the older `session_plan/` default.

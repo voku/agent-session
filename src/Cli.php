@@ -230,9 +230,14 @@ final class Cli
         $statusFilter = SessionStatus::tryFromString($this->stringOption($parsed['options'], 'status') ?? '');
         $taskFilter = $this->stringOption($parsed['options'], 'task');
 
-        $sessions = $taskFilter === null || trim($taskFilter) === ''
-            ? $this->store->all($root)
-            : $this->store->allForTask($root, $taskFilter);
+        // An unfiltered listing is a report, so it renders what it can read and
+        // names what it cannot. A task-scoped listing stays fail-closed: an
+        // unreadable Session might belong to that task.
+        $scoped = $taskFilter !== null && trim($taskFilter) !== '';
+        $sessions = $scoped
+            ? $this->store->allForTask($root, $taskFilter)
+            : $this->store->readable($root);
+        $unreadable = $scoped ? [] : $this->store->unreadable($root);
         $shown = 0;
         foreach ($sessions as $session) {
             if ($statusFilter !== null && $session->status !== $statusFilter) {
@@ -245,6 +250,16 @@ final class Cli
                 $session->taskId,
                 $session->claimedBy ?? '-',
                 $session->closedReason === null ? '' : ' reason=' . $session->closedReason,
+            ));
+            ++$shown;
+        }
+        foreach ($unreadable as $entry) {
+            fwrite($this->out, sprintf(
+                "%-40s %-8s path=%s reason=%s\n",
+                $entry->id,
+                'unreadable',
+                $entry->metadataPath,
+                $entry->reason,
             ));
             ++$shown;
         }
@@ -350,6 +365,13 @@ final class Cli
         fwrite($this->out, sprintf("%s %d session(s) older than %d day(s).\n", $verb, count($removed), $keepDays));
         foreach ($removed as $id) {
             fwrite($this->out, '- ' . $id . "\n");
+        }
+        $unreadable = $this->store->unreadable($root);
+        if ($unreadable !== []) {
+            fwrite($this->out, sprintf("Skipped %d unreadable session(s); repair or remove them by hand:\n", count($unreadable)));
+            foreach ($unreadable as $entry) {
+                fwrite($this->out, sprintf("- %s (%s: %s)\n", $entry->id, $entry->metadataPath, $entry->reason));
+            }
         }
 
         return 0;
