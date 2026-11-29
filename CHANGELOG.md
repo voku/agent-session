@@ -11,6 +11,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `bin/agent-session` is committed as executable (mode 100755), like the other agent-* binaries. Before, it was 100644, so running `bin/agent-session` directly from a checkout failed with "Permission denied". The `vendor/bin` proxy Composer generates was not affected.
 
+## 0.7.4 - 2026-11-29
+
+### Added
+
+- `SessionStore::readable()` lists the Sessions whose metadata can be read and
+  `SessionStore::unreadable()` lists every Session directory whose
+  `session.json` cannot be read or decoded, as `UnreadableSessionEntry` values
+  (id, path, metadata path, reason). Neither fails on an unreadable entry, so
+  reporting and housekeeping can render a store that contains one.
+- `UnreadableSessionMetadata`, a `RuntimeException` subclass carrying the
+  unreadable entries and, for a task-scoped lookup, the task id. Hosts can route
+  a repair or removal from `sessionIds()` / `paths()` / `metadataPaths()`
+  instead of parsing the message.
+
+### Changed
+
+- Unreadable Session metadata now fails with `UnreadableSessionMetadata`
+  instead of a plain `RuntimeException`, from `load()`, `all()`,
+  `allForTask()`, `openForTask()`, `activeForTask()` and governed allocation.
+  `all()` and the task-scoped lookups name every unreadable Session under the
+  root instead of the first one. They still fail closed for every task: the
+  task is recorded only in the unreadable file, and neither `create()` (caller
+  slug) nor `rehydrate()` (caller id) ties the id to a task, so no entry can be
+  proved to belong to another task.
+- An unsupported metadata schema version keeps failing closed with
+  `UnsupportedSessionMetadataVersion` and is not reported as unreadable.
+- `agent-session list` (without `--task`) reports unreadable Sessions instead of
+  failing, and `agent-session prune` names the unreadable Sessions it skipped.
+
+### Fixed
+
+- `SessionStore::prune()` no longer aborts on an unreadable Session; it keeps
+  that Session and removes the eligible readable ones.
+
+## 0.7.3 - 2026-11-29
+
+### Fixed
+
+- `validation.md` no longer labels a recorded validation's timestamp "Executed". The time is when the observation was recorded, and a caller may record a pass it did not run itself: agent-loop's `finish` records a pass it reused from the pipeline, with `recorded_by` `agent-loop.finish.reused` and a "reused, not executed" note, which the summary then showed as an execution at that moment. The line now reads `- Recorded:`, and a `- Recorded by:` line names the recorder when one is given. The JSON record, including its `executed_at` field, and the PHP API are unchanged (voku/agent-loop#1135).
+
 ## 0.7.2 - 2026-10-24
 
 ### Security

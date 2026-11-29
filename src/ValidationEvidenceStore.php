@@ -57,14 +57,19 @@ final class ValidationEvidenceStore
             throw new RuntimeException('Unable to append validation evidence.');
         }
 
+        // The timestamp is when this observation was recorded. A caller may record a pass it did not execute itself,
+        // such as a reused one, so this summary must not call that time an execution; the caller's note says how.
         $line = sprintf(
-            "\n## Validation evidence (Contract revision %d)\n\n- Command: `%s`\n- Status: %s\n- Exit: %d\n- Executed: %s\n",
+            "\n## Validation evidence (Contract revision %d)\n\n- Command: `%s`\n- Status: %s\n- Exit: %d\n- Recorded: %s\n",
             $evidence->contractRevision,
             $evidence->command,
             $evidence->status->value,
             $evidence->exitCode,
             $evidence->executedAt,
         );
+        if ($evidence->recordedBy !== null) {
+            $line .= '- Recorded by: ' . $evidence->recordedBy . "\n";
+        }
         if ($evidence->implementationSnapshot !== null) {
             $line .= '- Implementation snapshot: ' . $evidence->implementationSnapshot . "\n";
         }
