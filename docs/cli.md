@@ -25,6 +25,22 @@ Use `--root PATH` to point at a sessions directory other than
 `<cwd>/.agent-loop/sessions`. See [UPGRADING.md](../UPGRADING.md) for the move
 away from the older `session_plan/` default.
 
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `start --task ID [--by ACTOR] [--base-commit SHA] [--slug S] [--ephemeral]` | Start a session |
+| `claim <id> --by ACTOR [--base-commit SHA] [--force]` | Claim a session; refuses a live claim by someone else unless `--force` |
+| `record <id> --kind decision\|assumption --title T [--body TEXT]` | Add a decision or assumption |
+| `checkpoint <id> --title T [--body TEXT]` | Add a checkpoint |
+| `validation record <id> --contract-revision N --command C --status passed\|failed --exit-code N` | Record a run-local validation observation |
+| `list [--status STATUS] [--task ID]`, `show <id>` | Inspect sessions |
+| `handoff <id> [--format md\|json]` | Resume packet for a fresh agent |
+| `close <id> --status done\|dropped [--reason TEXT]`, `reopen <id> --reason TEXT` | Close or reopen (only a Session closed as done) |
+| `prune [--keep-days N] [--status done,dropped] [--dry-run]` | Retention cleanup |
+
+Run `vendor/bin/agent-session --help` for every option.
+
 ## Relationship to the governed lifecycle
 
 For the governed lifecycle, enter through `agent-loop enter <task-id>` and

@@ -9,37 +9,21 @@
 [![GitHub Stars](https://img.shields.io/github/stars/voku/agent-session?style=flat-square)](https://github.com/voku/agent-session/stargazers)
 [![GitHub Forks](https://img.shields.io/github/forks/voku/agent-session?style=flat-square)](https://github.com/voku/agent-session/network/members)
 
-**Pruneable, per-task working memory for coding agents: plan, assumptions, decisions, validation runs and resumable checkpoints, as plain files with a PHP API and a CLI.**
+**When the agent's context resets, the task should not: per-task working memory (plan, assumptions, decisions, validation runs, checkpoints) as plain files that a fresh agent resumes from, and that you can prune once the task is done.**
 
-A *task* is durable intent. A *session* is the temporary context an agent needs
-to finish it. That context should help the current task and then be pruned; it
-is **not** project memory and must not quietly become durable architecture.
-This package keeps that layer explicit, claimable and bounded.
+You get:
 
-Part of the [Agent Loop](https://github.com/voku/agent-loop) toolchain: owns per-task working memory; consumed by `voku/agent-loop`.
+- **One owner per task.** `start --by` claims the Session at once; `claim` refuses another actor's live claim unless you pass `--force`; a second open Session for the same task is refused, and `activeForTask()` throws `AmbiguousActiveSession` instead of guessing.
+- **Validation evidence that cannot lie about its exit code.** Runs are appended to `validation-evidence.jsonl`, bound to the Contract revision that required them; a record with `--status passed` and a non-zero `--exit-code` is rejected.
+- **A resume packet, not a transcript.** `handoff` prints a bounded Markdown or JSON packet: task, claim, base commit, latest checkpoint, decisions. No runtime dependencies beyond PHP 8.3+.
 
-## Contents
+> Part of [Agent Loop](https://github.com/voku/agent-loop) — a deterministic, local-first workflow for coding agents: approved Contracts, explicit next actions, evidence before "done". This package owns per-task working memory.
 
-- [Install](#install)
-- [Quickstart](#quickstart)
-- [What a session holds](#what-a-session-holds)
-- [CLI commands](#cli-commands)
-- [Boundaries](#boundaries)
-- [Documentation](#documentation)
-- [Part of the Agent Loop toolchain](#part-of-the-agent-loop-toolchain)
-- [Development](#development)
-
-## Install
+## Quickstart
 
 ```bash
 composer require voku/agent-session
 ```
-
-Requires PHP 8.3+. No runtime dependencies.
-
-## Quickstart
-
-### CLI
 
 Sessions are stored under `<cwd>/.agent-loop/sessions` by default; pass
 `--root PATH` to use another directory. A Session id is `<date>-<slug>` (with a
@@ -90,98 +74,28 @@ Updated the primary service.
 - Keep change module-scoped
 ```
 
-### PHP
+From PHP, embed `SessionStore` instead of shelling out; see [docs/php-api.md](docs/php-api.md).
 
-Hosts should embed the typed API rather than shell out:
+## Why pruneable?
 
-```php
-use voku\AgentSession\SessionStatus;
-use voku\AgentSession\SessionStore;
-
-$sessions = new SessionStore();
-
-$session = $sessions->create($sessionsRoot, 'task.042', by: 'codex', baseCommit: 'abc123');
-$sessions->appendRecord($session, 'decision', 'Keep change module-scoped', 'Only touch src/Foo.');
-$session = $sessions->addCheckpoint($session, 'Discovery', 'Located the primary service.');
-
-$active = $sessions->activeForTask($sessionsRoot, 'task.042'); // exactly one open Session, or null
-$sessions->close($active, SessionStatus::DONE);
-```
-
-`create()` refuses a second open governed Session for the same task, and
-`activeForTask()` throws `AmbiguousActiveSession` instead of guessing when it
-finds more than one. See [docs/php-api.md](docs/php-api.md) for the full host
-integration contract (allocation rules, handoff projection, validation-evidence
-selection, embedding the CLI).
-
-## What a session holds
-
-Each session is one directory under the sessions root:
-
-```text
-.agent-loop/
-  sessions/
-    2026-06-07-remove-session-access/
-      session.json               # metadata: task id, status, claim, base commit, checkpoints
-      plan.md
-      assumptions.md
-      decisions.md
-      validation.md
-      validation-evidence.jsonl  # append-only validation executions (created on first record)
-      checkpoints/
-        index.md
-        001-discovery.md
-```
-
-| Part | Purpose |
-| --- | --- |
-| `session.json` | Claim metadata that makes parallel agents safe: `claimed_by`, `claimed_at`, `base_commit` |
-| `plan.md`, `assumptions.md`, `decisions.md` | What the agent intends, assumed and decided |
-| `validation-evidence.jsonl` | Executions recorded against the Contract revision that required them; a record cannot claim `passed` with a non-zero exit code |
-| `checkpoints/` | Numbered, resumable progress notes |
-
-## CLI commands
-
-| Command | Purpose |
-| --- | --- |
-| `start --task ID [--by ACTOR] [--base-commit SHA] [--slug S] [--ephemeral]` | Start a session |
-| `claim <id> --by ACTOR [--base-commit SHA] [--force]` | Claim a session; refuses a live claim by someone else unless `--force` |
-| `record <id> --kind decision\|assumption --title T [--body TEXT]` | Add a decision or assumption |
-| `checkpoint <id> --title T [--body TEXT]` | Add a checkpoint |
-| `validation record <id> --contract-revision N --command C --status passed\|failed --exit-code N` | Record a run-local validation observation |
-| `list [--status STATUS] [--task ID]`, `show <id>` | Inspect sessions |
-| `handoff <id> [--format md\|json]` | Resume packet for a fresh agent |
-| `close <id> --status done\|dropped [--reason TEXT]`, `reopen <id> --reason TEXT` | Close or reopen (only a Session closed as done) |
-| `prune [--keep-days N] [--status done,dropped] [--dry-run]` | Retention cleanup |
-
-Run `vendor/bin/agent-session --help` or see [docs/cli.md](docs/cli.md) for
-every option.
-
-## Boundaries
-
-- A Session is working memory, not proof: do not use a historical PASS recorded
-  in a Session as evidence of current source correctness.
-- Contract revisions, approval and governed transitions are owned by
-  `voku/agent-loop`. In a governed workflow, enter through
-  `agent-loop enter <task-id>` and close out through `agent-loop finish <task-id>`;
-  the standalone CLI exposes only working-memory operations and validation
-  observations.
-- Durable Learning close-out is owned by `voku/agent-learning`; findings are
-  distilled *from* a finished session, not stored in it.
-- Durable tasks are owned by `voku/agent-kanban`; Recall and prompt construction
-  by `voku/agent-recall-compiler`.
-
-Keeping those artifacts out of the Session is what makes pruning safe.
+A *task* is durable intent. A *session* is the temporary context an agent needs to finish it.
+That context helps the current task and is then pruned; it is **not** project memory, and a
+historical PASS recorded in a Session is not evidence that the current source is correct. Contract
+approval belongs to `voku/agent-loop`, durable findings to `voku/agent-learning`
+([boundaries](docs/boundaries.md)).
 
 ## Documentation
 
-| Document | Covers |
+| I want to… | Read |
 | --- | --- |
-| [docs/cli.md](docs/cli.md) | CLI reference and the relationship to the governed `agent-loop` lifecycle |
-| [docs/php-api.md](docs/php-api.md) | Typed host integration, Session allocation rules, handoff, validation evidence |
-| [UPGRADING.md](UPGRADING.md) | Breaking changes between releases, including the `session_plan/` to `.agent-loop/sessions/` move |
-| [CHANGELOG.md](CHANGELOG.md) | Release history |
-| [AGENTS.md](AGENTS.md) | Repository role, dependency direction, invariants |
+| Understand Sessions and what a Session directory holds | [docs/concepts.md](docs/concepts.md) |
+| Look up a CLI command or option | [docs/cli.md](docs/cli.md) |
+| Embed Sessions in a PHP host (allocation, handoff, evidence selection) | [docs/php-api.md](docs/php-api.md) |
+| Know what a Session must not be used for | [docs/boundaries.md](docs/boundaries.md) |
+| Upgrade from `session_plan/` or an older release | [UPGRADING.md](UPGRADING.md) |
+| See what changed | [CHANGELOG.md](CHANGELOG.md) |
+| Change this package, or point an agent at it | [docs/development.md](docs/development.md), [CONTRIBUTING.md](CONTRIBUTING.md), [AGENTS.md](AGENTS.md) |
+| Browse every page | [docs/README.md](docs/README.md) |
 
 ## Part of the Agent Loop toolchain
 
@@ -209,27 +123,7 @@ composer install
 composer ci   # validate --strict + phpunit + phpstan
 ```
 
-Where to make repository changes:
-
-| Concern | Source of truth |
-| --- | --- |
-| Session identity, state and persistence | [`src/Session.php`](src/Session.php), [`src/SessionStatus.php`](src/SessionStatus.php) and [`src/SessionStore.php`](src/SessionStore.php) |
-| Recorded validation observations | [`src/ValidationEvidence.php`](src/ValidationEvidence.php) and [`src/ValidationEvidenceStore.php`](src/ValidationEvidenceStore.php) |
-| Bounded handoff to another agent | [`src/SessionHandoffProjector.php`](src/SessionHandoffProjector.php) and [`src/SessionHandoff.php`](src/SessionHandoff.php) |
-| Integration and CLI contracts | [PHP API](docs/php-api.md), [CLI reference](docs/cli.md) and [`src/Cli.php`](src/Cli.php) |
-| Regression tests | [`tests/`](tests/) |
-
-The package ships a maintainer skill for agents working on the package itself,
-at `resources/skills/agent-session-maintainer/SKILL.md`. Resolve shipped assets
-through `PackageResources` instead of hard-coding paths:
-
-```php
-use voku\AgentSession\PackageResources;
-
-PackageResources::SKILLS;       // 'resources/skills'
-PackageResources::skillsRoot(); // absolute path inside the installed package
-```
-
+Where each concern lives, and the shipped maintainer skill: [docs/development.md](docs/development.md).
 See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## License
