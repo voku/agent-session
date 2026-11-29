@@ -61,6 +61,55 @@ that `activeForTask()` then called corruption would be two definitions of
 reporting, and for resolving a session id a human typed — because an experiment
 is genuinely open; it is just not what a governed Run resumes.
 
+## Unreadable Session metadata
+
+A Session directory whose `session.json` cannot be read or decoded is
+**unreadable**. The task a Session belongs to is recorded only inside that file,
+and Session ids do not identify a task: `create()` derives the id from a
+caller-supplied slug, and `rehydrate()` accepts any path-safe id, each for any
+task id. So the store cannot prove that an unreadable entry belongs to some
+*other* task, and it does not guess.
+
+- `allForTask()`, `openForTask()`, `activeForTask()` and governed `create()` /
+  `rehydrate()` fail closed with `UnreadableSessionMetadata` while any Session
+  under the root is unreadable: skipping it could hide a second open governed
+  Session for the task being asked about.
+- `all()` fails closed the same way rather than returning a partial list.
+- `load()` of the unreadable id throws `UnreadableSessionMetadata`.
+- `prune()` never removes an unreadable Session and does not abort on one.
+
+`UnreadableSessionMetadata` is a `RuntimeException`, so existing catches keep
+working, and it carries the offending entries so a host can route a repair or
+removal instead of parsing the message:
+
+```php
+<?php
+
+use voku\AgentSession\UnreadableSessionMetadata;
+
+try {
+    $active = $sessions->activeForTask($sessionsRoot, $taskId);
+} catch (UnreadableSessionMetadata $unreadable) {
+    $unreadable->taskId;          // the task that could not be selected, or null
+    $unreadable->sessionIds();    // directory names, the ids load() takes
+    $unreadable->metadataPaths(); // the session.json files to repair or remove
+    $unreadable->entries;         // list<UnreadableSessionEntry> with id, path, metadataPath, reason
+}
+```
+
+Reporting and housekeeping callers that must render the rest of the store use
+the two non-failing halves instead:
+
+```php
+$sessions->readable($sessionsRoot);   // list<Session>: every Session that can be read
+$sessions->unreadable($sessionsRoot); // list<UnreadableSessionEntry>: every one that cannot
+```
+
+Task selection must not be rebuilt on `readable()`. An **unsupported schema
+version** is not unreadable: the file decodes, it was written by an owner this
+store does not understand, and it keeps failing closed everywhere with
+`UnsupportedSessionMetadataVersion`. `unreadable()` does not list it.
+
 ## Retiring working memory
 
 A Session that stops being open can record **why** while that pruneable Session

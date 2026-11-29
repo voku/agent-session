@@ -107,6 +107,10 @@ final class SessionStore
             && is_file($metadataPath);
     }
 
+    /**
+     * @throws UnreadableSessionMetadata when this Session's `session.json` cannot be read or decoded
+     * @throws UnsupportedSessionMetadataVersion when it declares a schema version this store does not read
+     */
     public function load(string $root, string $id): Session
     {
         $path = $this->pathFor($root, $id);
@@ -121,11 +125,7 @@ final class SessionStore
             throw new RuntimeException(sprintf('Session not found: %s', $id));
         }
 
-        $contents = file_get_contents($metadataPath);
-        if (!is_string($contents)) {
-            throw new RuntimeException('Unable to read Session metadata: ' . $metadataPath);
-        }
-        $data = $this->decode($contents, $metadataPath);
+        $data = $this->readMetadata($id, $path, $metadataPath);
         $this->assertSupportedMetadataVersion($data, $metadataPath);
 
         $status = SessionStatus::tryFromString($this->stringField($data, 'status') ?? 'active') ?? SessionStatus::ACTIVE;
@@ -147,34 +147,78 @@ final class SessionStore
         );
     }
 
-    /** @return list<Session> */
+    /**
+     * Every Session under the root, oldest id first.
+     *
+     * Fails closed: an unreadable Session makes the listing incomplete, so this
+     * throws instead of returning a partial list. Reporting callers that must
+     * render the rest use `readable()` together with `unreadable()`.
+     *
+     * @throws UnreadableSessionMetadata listing every unreadable Session under the root
+     * @throws UnsupportedSessionMetadataVersion when a Session declares a schema version this store does not read
+     *
+     * @return list<Session>
+     */
     public function all(string $root): array
     {
-        if (!is_dir($root)) {
-            return [];
+        $scan = $this->scan($root);
+        $this->throwUnsupported($scan);
+        if ($scan['unreadable'] !== []) {
+            throw new UnreadableSessionMetadata($scan['unreadable']);
         }
 
-        $sessions = [];
-        foreach (scandir($root) ?: [] as $entry) {
-            if ($entry === '.' || $entry === '..') {
-                continue;
-            }
-            $path = $this->pathFor($root, $entry);
-            if (is_link($path) || !is_dir($path)) {
-                continue;
-            }
-            if ($this->exists($root, $entry)) {
-                $sessions[] = $this->load($root, $entry);
-            }
-        }
+        return $scan['sessions'];
+    }
 
-        usort($sessions, static fn (Session $a, Session $b): int => strcmp($a->id, $b->id));
+    /**
+     * Every Session under the root whose metadata can be read, oldest id first.
+     *
+     * Unreadable Sessions are left out; list them with `unreadable()`. Meant for
+     * reporting and housekeeping. Task selection must not be rebuilt on top of
+     * this - `allForTask()`, `openForTask()` and `activeForTask()` fail closed
+     * instead, because an omitted entry might belong to the task.
+     *
+     * An unsupported metadata schema version is not "unreadable": the file
+     * decodes, it was written by an owner this store does not understand, and it
+     * still throws `UnsupportedSessionMetadataVersion` as everywhere else.
+     *
+     * @throws UnsupportedSessionMetadataVersion
+     *
+     * @return list<Session>
+     */
+    public function readable(string $root): array
+    {
+        $scan = $this->scan($root);
+        $this->throwUnsupported($scan);
 
-        return $sessions;
+        return $scan['sessions'];
+    }
+
+    /**
+     * Every Session directory under the root whose `session.json` cannot be read
+     * or decoded, ordered by id. Never throws for metadata content.
+     *
+     * A Session with an unsupported schema version decodes, so it is not listed
+     * here; `load()` and the listings report it as `UnsupportedSessionMetadataVersion`.
+     *
+     * @return list<UnreadableSessionEntry>
+     */
+    public function unreadable(string $root): array
+    {
+        return $this->scan($root)['unreadable'];
     }
 
     /**
      * Every Session that served one task, oldest id first.
+     *
+     * Any unreadable Session under the root fails this lookup, including one
+     * that was created for another task. The task is recorded only inside
+     * `session.json`, and the id rules cannot exclude a task: `create()` takes a
+     * caller slug and `rehydrate()` a caller id, each for any task id. Skipping
+     * the entry could hide a second open governed Session for this task.
+     *
+     * @throws UnreadableSessionMetadata carrying the task id and every unreadable Session under the root
+     * @throws UnsupportedSessionMetadataVersion
      *
      * @return list<Session>
      */
@@ -185,8 +229,14 @@ final class SessionStore
             throw new RuntimeException('Selecting Sessions requires a non-empty task id.');
         }
 
+        $scan = $this->scan($root);
+        $this->throwUnsupported($scan);
+        if ($scan['unreadable'] !== []) {
+            throw new UnreadableSessionMetadata($scan['unreadable'], $taskId);
+        }
+
         return array_values(array_filter(
-            $this->all($root),
+            $scan['sessions'],
             static fn (Session $session): bool => $session->taskId === $taskId,
         ));
     }
@@ -197,6 +247,8 @@ final class SessionStore
      * Returned as a list rather than a single Session on purpose: a reporting
      * caller has to be able to say "two are open" instead of failing, which is
      * the only honest thing to render for a pre-existing broken state.
+     *
+     * @throws UnreadableSessionMetadata when any Session under the root is unreadable (see `allForTask()`)
      *
      * @return list<Session>
      */
@@ -222,6 +274,7 @@ final class SessionStore
      * not what a governed Run resumes.
      *
      * @throws AmbiguousActiveSession when more than one governed Session is open
+     * @throws UnreadableSessionMetadata when any Session under the root is unreadable (see `allForTask()`)
      */
     public function activeForTask(string $root, string $taskId): ?Session
     {
@@ -490,6 +543,9 @@ final class SessionStore
      * Retention: delete closed sessions whose last update is older than
      * $keepDays. Returns the ids that were (or would be) removed.
      *
+     * An unreadable Session has no status or age this store can read, so it is
+     * never removed and never aborts the prune; list it with `unreadable()`.
+     *
      * @param list<SessionStatus> $statuses statuses eligible for pruning
      * @return list<string>
      */
@@ -500,7 +556,7 @@ final class SessionStore
             $cutoff = time() - ($keepDays * 86400);
             $removed = [];
 
-            foreach ($this->all($root) as $session) {
+            foreach ($this->readable($root) as $session) {
                 if (!in_array($session->status, $statuses, true)) {
                     continue;
                 }
@@ -681,17 +737,82 @@ final class SessionStore
         $lock->flock(LOCK_UN);
     }
 
-    /** @return array<string, mixed> */
-    private function decode(string $json, string $path): array
+    /**
+     * Read the Session directories under a root, sorting each into a readable
+     * Session, an unreadable entry, or an unsupported schema version.
+     *
+     * @return array{
+     *     sessions: list<Session>,
+     *     unreadable: list<UnreadableSessionEntry>,
+     *     unsupported: list<UnsupportedSessionMetadataVersion>,
+     * }
+     */
+    private function scan(string $root): array
     {
+        $scan = ['sessions' => [], 'unreadable' => [], 'unsupported' => []];
+        if (!is_dir($root)) {
+            return $scan;
+        }
+
+        $entries = scandir($root) ?: [];
+        sort($entries, SORT_STRING);
+        foreach ($entries as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $this->pathFor($root, $entry);
+            if (is_link($path) || !is_dir($path) || !$this->exists($root, $entry)) {
+                continue;
+            }
+            try {
+                $scan['sessions'][] = $this->load($root, $entry);
+            } catch (UnreadableSessionMetadata $e) {
+                array_push($scan['unreadable'], ...$e->entries);
+            } catch (UnsupportedSessionMetadataVersion $e) {
+                $scan['unsupported'][] = $e;
+            }
+        }
+
+        usort($scan['sessions'], static fn (Session $a, Session $b): int => strcmp($a->id, $b->id));
+
+        return $scan;
+    }
+
+    /**
+     * An unsupported schema version keeps failing closed with its own exception,
+     * exactly as it did before unreadable Sessions became reportable.
+     *
+     * @param array{unsupported: list<UnsupportedSessionMetadataVersion>} $scan
+     */
+    private function throwUnsupported(array $scan): void
+    {
+        if ($scan['unsupported'] !== []) {
+            throw $scan['unsupported'][0];
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function readMetadata(string $id, string $path, string $metadataPath): array
+    {
+        $contents = file_get_contents($metadataPath);
+        if (!is_string($contents)) {
+            throw new UnreadableSessionMetadata([
+                new UnreadableSessionEntry($id, $path, $metadataPath, 'unable to read the file'),
+            ]);
+        }
+
         try {
-            $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+            $decoded = json_decode($contents, true, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException $e) {
-            throw new RuntimeException(sprintf('Invalid session metadata in %s: %s', $path, $e->getMessage()));
+            throw new UnreadableSessionMetadata([
+                new UnreadableSessionEntry($id, $path, $metadataPath, $e->getMessage()),
+            ]);
         }
 
         if (!is_array($decoded)) {
-            throw new RuntimeException(sprintf('Invalid session metadata in %s.', $path));
+            throw new UnreadableSessionMetadata([
+                new UnreadableSessionEntry($id, $path, $metadataPath, 'metadata is not a JSON object'),
+            ]);
         }
 
         $typed = [];
