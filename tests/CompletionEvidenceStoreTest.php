@@ -39,6 +39,31 @@ final class CompletionEvidenceStoreTest extends TestCase
         self::assertStringContainsString('Contract revision 2', (string) file_get_contents($session->path . '/validation.md'));
     }
 
+    public function testValidationSummaryCallsTheTimestampRecordedAndNamesTheRecorder(): void
+    {
+        $session = (new SessionStore())->create($this->root, 'TASK-1');
+        (new ValidationEvidenceStore())->record(
+            $session,
+            1,
+            'composer ci',
+            ValidationStatus::PASSED,
+            0,
+            null,
+            'agent-loop.finish.reused',
+            'reused, not executed: pre-review-validation attempt 1 passed it on the accepted candidate',
+        );
+
+        $summary = (string) file_get_contents($session->path . '/validation.md');
+        $evidence = (new ValidationEvidenceStore())->all($session)[0];
+
+        // A pass recorded without executing must not read as an execution at the time it was recorded.
+        self::assertStringNotContainsString('- Executed:', $summary);
+        self::assertStringContainsString('- Recorded: ' . $evidence->executedAt . "\n", $summary);
+        self::assertStringContainsString("- Recorded by: agent-loop.finish.reused\n", $summary);
+        self::assertStringContainsString('- Note: reused, not executed:', $summary);
+        self::assertStringNotContainsString('- Duration:', $summary);
+    }
+
     public function testPassingValidationEvidenceRejectsNonZeroExitCode(): void
     {
         $session = (new SessionStore())->create($this->root, 'TASK-1');
