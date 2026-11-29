@@ -26,7 +26,7 @@ Each session is one directory under the sessions root:
 
 | Part | Purpose |
 | --- | --- |
-| `session.json` | Claim metadata that makes parallel agents safe: `claimed_by`, `claimed_at`, `base_commit` |
+| `session.json` | Claim metadata that lets agents see who owns a Session: `claimed_by`, `claimed_at`, `base_commit` (the `claim` refusal is a sequential check, not a lock against concurrent claims) |
 | `plan.md`, `assumptions.md`, `decisions.md` | What the agent intends, assumed and decided |
 | `validation-evidence.jsonl` | Executions recorded against the Contract revision that required them; a record cannot claim `passed` with a non-zero exit code |
 | `checkpoints/` | Numbered, resumable progress notes |

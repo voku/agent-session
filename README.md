@@ -13,7 +13,7 @@
 
 You get:
 
-- **One owner per task.** `start --by` claims the Session at once; `claim` refuses another actor's live claim unless you pass `--force`; a second open Session for the same task is refused, and `activeForTask()` throws `AmbiguousActiveSession` instead of guessing.
+- **One owner per task.** `start --by` claims the Session at once; `claim` refuses another actor's live claim unless you pass `--force` (checked before the locked write, so two claims racing on an unclaimed Session are not refused); a second open governed Session for the same task is refused, and `activeForTask()` throws `AmbiguousActiveSession` instead of guessing. Ephemeral Sessions are outside this rule in both directions.
 - **Validation evidence that cannot lie about its exit code.** Runs are appended to `validation-evidence.jsonl`, bound to the Contract revision that required them; a record with `--status passed` and a non-zero `--exit-code` is rejected.
 - **A resume packet, not a transcript.** `handoff` prints a bounded Markdown or JSON packet: task, claim, base commit, latest checkpoint, decisions. No runtime dependencies beyond PHP 8.3+.
 

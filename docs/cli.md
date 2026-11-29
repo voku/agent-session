@@ -35,7 +35,7 @@ away from the older `session_plan/` default.
 | Command | Purpose |
 | --- | --- |
 | `start --task ID [--by ACTOR] [--base-commit SHA] [--slug S] [--ephemeral]` | Start a session |
-| `claim <id> --by ACTOR [--base-commit SHA] [--force]` | Claim a session; refuses a live claim by someone else unless `--force` |
+| `claim <id> --by ACTOR [--base-commit SHA] [--force]` | Claim a session; refuses a live claim by someone else unless `--force` (a sequential check: concurrent claims on an unclaimed Session are not refused) |
 | `record <id> --kind decision\|assumption --title T [--body TEXT]` | Add a decision or assumption |
 | `checkpoint <id> --title T [--body TEXT]` | Add a checkpoint |
 | `validation record <id> --contract-revision N --command C --status passed\|failed --exit-code N` | Record a run-local validation observation |
@@ -44,7 +44,7 @@ away from the older `session_plan/` default.
 | `close <id> --status done\|dropped [--reason TEXT]`, `reopen <id> --reason TEXT` | Close or reopen (only a Session closed as done) |
 | `prune [--keep-days N] [--status done,dropped] [--dry-run]` | Retention cleanup |
 
-Run `vendor/bin/agent-session --help` for every option.
+Run `vendor/bin/agent-session --help` for every command, and `vendor/bin/agent-session validation --help` for the validation options such as `--implementation-snapshot`.
 
 ## Relationship to the governed lifecycle
 
