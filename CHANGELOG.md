@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- `validation.md` no longer labels a recorded validation's timestamp "Executed". The time is when the observation was recorded, and a caller may record a pass it did not run itself: agent-loop's `finish` records a pass it reused from the pipeline, with `recorded_by` `agent-loop.finish.reused` and a "reused, not executed" note, which the summary then showed as an execution at that moment. The line now reads `- Recorded:`, and a `- Recorded by:` line names the recorder when one is given. The JSON record, including its `executed_at` field, and the PHP API are unchanged (voku/agent-loop#1135).
+
 ## 0.7.2 - 2026-10-24
 
 ### Security
