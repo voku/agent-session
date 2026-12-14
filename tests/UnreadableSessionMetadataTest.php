@@ -10,11 +10,13 @@ use RecursiveIteratorIterator;
 use RuntimeException;
 use voku\AgentSession\Cli;
 use voku\AgentSession\Session;
+use voku\AgentSession\SessionListing;
 use voku\AgentSession\SessionStatus;
 use voku\AgentSession\SessionStore;
 use voku\AgentSession\UnreadableSessionEntry;
 use voku\AgentSession\UnreadableSessionMetadata;
 use voku\AgentSession\UnsupportedSessionMetadataVersion;
+use voku\AgentSession\UnsupportedSessionVersionEntry;
 
 final class UnreadableSessionMetadataTest extends TestCase
 {
@@ -217,6 +219,142 @@ final class UnreadableSessionMetadataTest extends TestCase
         }
     }
 
+    /**
+     * One Session this store cannot use must not hide the others from a report
+     * (voku/agent-loop#1689): `listing()` sorts every Session directory into one
+     * of three groups and throws for none of them.
+     */
+    public function testListingSortsEverySessionIntoReadableUnreadableAndUnsupportedWithoutThrowing(): void
+    {
+        $store = new SessionStore();
+        $fine = $store->create($this->root, 'TASK-A', 'a-fine');
+        $broken = $store->create($this->root, 'TASK-B', 'b-broken');
+        $newer = $store->create($this->root, 'TASK-C', 'c-newer');
+        $unversioned = $store->create($this->root, 'TASK-D', 'd-unversioned');
+        $this->corrupt($broken);
+        $this->declareVersion($newer, '9.9');
+        $this->declareVersion($unversioned, null);
+        mkdir($this->root . '/not-a-session');
+
+        $listing = $store->listing($this->root);
+
+        self::assertInstanceOf(SessionListing::class, $listing);
+        self::assertSame([$fine->id], array_map(static fn (Session $session): string => $session->id, $listing->sessions));
+        self::assertSame('TASK-A', $listing->sessions[0]->taskId);
+
+        self::assertCount(1, $listing->unreadable);
+        self::assertSame($broken->id, $listing->unreadable[0]->id);
+        self::assertSame($broken->path . '/session.json', $listing->unreadable[0]->metadataPath);
+
+        self::assertCount(2, $listing->unsupported);
+        self::assertInstanceOf(UnsupportedSessionVersionEntry::class, $listing->unsupported[0]);
+        self::assertSame($newer->id, $listing->unsupported[0]->id);
+        self::assertSame($newer->path, $listing->unsupported[0]->path);
+        self::assertSame($newer->path . '/session.json', $listing->unsupported[0]->metadataPath);
+        self::assertSame('9.9', $listing->unsupported[0]->declaredVersion);
+        self::assertSame($unversioned->id, $listing->unsupported[1]->id);
+        self::assertNull($listing->unsupported[1]->declaredVersion);
+
+        // INFO: the non-throwing halves agree with it where they do not throw.
+        self::assertEquals($listing->unreadable, $store->unreadable($this->root));
+
+        $empty = $store->listing($this->root . '/missing');
+        self::assertSame([], $empty->sessions);
+        self::assertSame([], $empty->unreadable);
+        self::assertSame([], $empty->unsupported);
+    }
+
+    /**
+     * `listing()` is additive. In the store it can render, every lookup that
+     * failed closed before still does, with the same exception and message.
+     */
+    public function testListingDoesNotRelaxTheFailClosedLookups(): void
+    {
+        $store = new SessionStore();
+        $store->create($this->root, 'TASK-A', 'a-fine');
+        $broken = $store->create($this->root, 'TASK-B', 'b-broken');
+        $newer = $store->create($this->root, 'TASK-C', 'c-newer');
+        $newest = $store->create($this->root, 'TASK-D', 'd-newest');
+        $this->corrupt($broken);
+        $this->declareVersion($newer, '9.9');
+        $this->declareVersion($newest, '8.8');
+        self::assertCount(1, $store->listing($this->root)->sessions);
+        self::assertSame(
+            [$newer->id, $newest->id],
+            array_map(static fn (UnsupportedSessionVersionEntry $entry): string => $entry->id, $store->listing($this->root)->unsupported),
+        );
+
+        try {
+            $store->load($this->root, $newest->id);
+            self::fail('load() must name the Session it was asked for.');
+        } catch (UnsupportedSessionMetadataVersion $exception) {
+            self::assertSame($newest->path . '/session.json', $exception->metadataPath);
+            self::assertSame('8.8', $exception->declaredVersion);
+        }
+
+        // INFO: with several unsupported Sessions, every store-wide lookup names
+        // the first by directory name, as 0.7.4 did.
+        $expected = sprintf(
+            'Unsupported Session metadata schema version 9.9 in %s/session.json; supported versions are 1.0 and 1.1.',
+            $newer->path,
+        );
+        foreach ([
+            'load' => fn () => $store->load($this->root, $newer->id),
+            'all' => fn () => $store->all($this->root),
+            'readable' => fn () => $store->readable($this->root),
+            'allForTask' => fn () => $store->allForTask($this->root, 'TASK-A'),
+            'openForTask' => fn () => $store->openForTask($this->root, 'TASK-A'),
+            'activeForTask' => fn () => $store->activeForTask($this->root, 'TASK-A'),
+            'create' => fn () => $store->create($this->root, 'TASK-A', 'second'),
+            'prune' => fn () => $store->prune($this->root, 0, [SessionStatus::ACTIVE]),
+        ] as $call => $invoke) {
+            try {
+                $invoke();
+                self::fail($call . ' must keep failing closed on an unsupported schema version.');
+            } catch (UnsupportedSessionMetadataVersion $exception) {
+                self::assertSame($expected, $exception->getMessage(), $call);
+                self::assertSame($newer->path . '/session.json', $exception->metadataPath, $call);
+                self::assertSame('9.9', $exception->declaredVersion, $call);
+            }
+        }
+
+        self::assertSame([$broken->id], array_map(
+            static fn (UnreadableSessionEntry $entry): string => $entry->id,
+            $store->unreadable($this->root),
+        ));
+        self::assertCount(1, $store->listing($this->root)->sessions, 'The refused prune and create changed the store.');
+    }
+
+    public function testCliListNamesAnUnsupportedVersionSessionButTaskListAndPruneStayFailClosed(): void
+    {
+        $store = new SessionStore();
+        $fine = $store->create($this->root, 'TASK-A', 'a-fine');
+        $store->setStatus($fine, SessionStatus::DONE);
+        $this->backdate($fine);
+        $broken = $store->create($this->root, 'TASK-B', 'b-broken');
+        $newer = $store->create($this->root, 'TASK-C', 'c-newer');
+        $this->corrupt($broken);
+        $this->declareVersion($newer, '9.9');
+
+        [$exit, $out, $err] = $this->cli(['list', '--root', $this->root]);
+        self::assertSame(0, $exit, $err);
+        self::assertMatchesRegularExpression('/^' . preg_quote($fine->id, '/') . '\s+done\s+task=TASK-A /m', $out);
+        self::assertMatchesRegularExpression('/^' . preg_quote($broken->id, '/') . '\s+unreadable\s+path=/m', $out);
+        self::assertMatchesRegularExpression(
+            '/^' . preg_quote($newer->id, '/') . '\s+unsupported\s+path=' . preg_quote($newer->path . '/session.json', '/') . ' schema_version=9\.9$/m',
+            $out,
+        );
+
+        [$exit, , $err] = $this->cli(['list', '--task', 'TASK-A', '--root', $this->root]);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('Unsupported Session metadata schema version 9.9', $err);
+
+        [$exit, , $err] = $this->cli(['prune', '--root', $this->root]);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('Unsupported Session metadata schema version 9.9', $err);
+        self::assertDirectoryExists($fine->path);
+    }
+
     public function testCliListReportsUnreadableSessionsAndPruneNamesWhatItSkipped(): void
     {
         $store = new SessionStore();
@@ -260,6 +398,20 @@ final class UnreadableSessionMetadataTest extends TestCase
     private function corrupt(Session $session): void
     {
         file_put_contents($session->path . '/session.json', '{"schema_version": "1.1", "task_id": ');
+    }
+
+    /** Rewrite the declared `schema_version`; null removes the field. */
+    private function declareVersion(Session $session, ?string $version): void
+    {
+        $path = $session->path . '/session.json';
+        $metadata = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($metadata);
+        if ($version === null) {
+            unset($metadata['schema_version']);
+        } else {
+            $metadata['schema_version'] = $version;
+        }
+        file_put_contents($path, json_encode($metadata, JSON_THROW_ON_ERROR));
     }
 
     private function backdate(Session $session): void

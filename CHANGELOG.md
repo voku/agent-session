@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- `SessionStore::listing()` returns a `SessionListing` that sorts every Session
+  directory under a root (a real directory that holds a regular `session.json`)
+  into `sessions` (readable), `unreadable` (`UnreadableSessionEntry`) and
+  `unsupported` (`UnsupportedSessionVersionEntry`: id, path, metadata path,
+  declared version).
+  It does not throw for metadata content, so a report can still render a store
+  that holds a Session of an unsupported schema version. Before, `readable()`
+  threw for such a store and `unreadable()` did not list the Session, so one
+  Session hid all the others (voku/agent-loop#1689). Task selection must not be
+  rebuilt on it: `load()`, `all()`, `readable()`, `allForTask()`,
+  `openForTask()`, `activeForTask()`, governed allocation and `prune()` still
+  fail closed with `UnsupportedSessionMetadataVersion`.
+- `UnsupportedSessionMetadataVersion` carries `metadataPath` and
+  `declaredVersion` as typed properties. Its message is unchanged.
+
+### Changed
+
+- `agent-session list` (without `--task`) prints a Session that declares an
+  unsupported schema version as an `unsupported` row with its `schema_version`,
+  instead of failing the whole listing. `agent-session list --task` and
+  `agent-session prune` still fail for such a store.
+
 ### Fixed
 
 - `bin/agent-session` is committed as executable (mode 100755), like the other agent-* binaries. Before, it was 100644, so running `bin/agent-session` directly from a checkout failed with "Permission denied". The `vendor/bin` proxy Composer generates was not affected.
