@@ -232,12 +232,17 @@ final class Cli
 
         // An unfiltered listing is a report, so it renders what it can read and
         // names what it cannot. A task-scoped listing stays fail-closed: an
-        // unreadable Session might belong to that task.
-        $scoped = $taskFilter !== null && trim($taskFilter) !== '';
-        $sessions = $scoped
-            ? $this->store->allForTask($root, $taskFilter)
-            : $this->store->readable($root);
-        $unreadable = $scoped ? [] : $this->store->unreadable($root);
+        // unreadable or unsupported-version Session might belong to that task.
+        if ($taskFilter !== null && trim($taskFilter) !== '') {
+            $sessions = $this->store->allForTask($root, $taskFilter);
+            $unreadable = [];
+            $unsupported = [];
+        } else {
+            $listing = $this->store->listing($root);
+            $sessions = $listing->sessions;
+            $unreadable = $listing->unreadable;
+            $unsupported = $listing->unsupported;
+        }
         $shown = 0;
         foreach ($sessions as $session) {
             if ($statusFilter !== null && $session->status !== $statusFilter) {
@@ -260,6 +265,16 @@ final class Cli
                 'unreadable',
                 $entry->metadataPath,
                 $entry->reason,
+            ));
+            ++$shown;
+        }
+        foreach ($unsupported as $entry) {
+            fwrite($this->out, sprintf(
+                "%-40s %-8s path=%s schema_version=%s\n",
+                $entry->id,
+                'unsupported',
+                $entry->metadataPath,
+                $entry->declaredVersion ?? '<missing-or-invalid>',
             ));
             ++$shown;
         }

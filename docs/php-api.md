@@ -122,7 +122,8 @@ try {
 ```
 
 Reporting and housekeeping callers that must render the rest of the store use
-the two non-failing halves instead:
+`listing()`, described below. `readable()` and `unreadable()` are its first two
+groups as separate calls; neither fails on an unreadable Session:
 
 ```php
 $sessions->readable($sessionsRoot);   // list<Session>: every Session that can be read
@@ -131,8 +132,53 @@ $sessions->unreadable($sessionsRoot); // list<UnreadableSessionEntry>: every one
 
 Task selection must not be rebuilt on `readable()`. An **unsupported schema
 version** is not unreadable: the file decodes, it was written by an owner this
-store does not understand, and it keeps failing closed everywhere with
-`UnsupportedSessionMetadataVersion`. `unreadable()` does not list it.
+store does not understand, and `load()`, `all()`, `readable()`, the task-scoped
+lookups, governed `create()` / `rehydrate()` and `prune()` keep failing closed
+with `UnsupportedSessionMetadataVersion`. `unreadable()` does not list it.
+
+### Listing a store that holds a Session of an unsupported version
+
+`readable()` throws while one Session under the root declares an unsupported
+schema version, so one such Session would hide every other one from a report.
+`listing()` does not throw for metadata content. It sorts every Session
+directory under the root into three groups. A Session directory is what
+`exists()` accepts: a real directory directly under the root that holds a
+regular `session.json`. A symlinked directory, a directory without
+`session.json`, one whose `session.json` is a symlink or not a regular file, and
+a directory the process may not enter are in none of the groups.
+
+```php
+$listing = $sessions->listing($sessionsRoot); // SessionListing
+
+$listing->sessions;    // list<Session>: readable, oldest id first
+$listing->unreadable;  // list<UnreadableSessionEntry>: session.json cannot be read or decoded
+$listing->unsupported; // list<UnsupportedSessionVersionEntry>: no schema version this store reads
+
+foreach ($listing->unsupported as $entry) {
+    $entry->id;              // directory name, the id load() takes
+    $entry->path;            // the Session directory
+    $entry->metadataPath;    // its session.json
+    $entry->declaredVersion; // e.g. "9.9", or null
+}
+```
+
+`declaredVersion` is null when `schema_version` is missing or not a non-empty
+string. That includes a `session.json` that is a JSON list instead of an object:
+`load()` has always thrown `UnsupportedSessionMetadataVersion` for it, so it is
+listed here and not under `unreadable`.
+
+An unsupported entry carries no task id and no status: nothing else in that
+file is interpreted. Task selection must not be rebuilt on `listing()` either.
+While `unreadable` or `unsupported` is non-empty, `sessions` is not proof of
+"every Session of a task"; use `allForTask()`, `openForTask()` or
+`activeForTask()`, which fail closed.
+
+`listing()` takes no store lock: like `readable()`, it can fail with "Session
+not found" when a Session is removed while it runs.
+
+`UnsupportedSessionMetadataVersion` carries the same facts as typed properties,
+`metadataPath` and `declaredVersion`, so a host that catches it does not parse
+the message.
 
 ## Retiring working memory
 

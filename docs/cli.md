@@ -22,9 +22,12 @@ agent-session prune --keep-days 30 --status done,dropped --dry-run
 ```
 
 `list` without `--task` also prints Sessions whose `session.json` cannot be
-read, with status `unreadable`; `list --task` fails instead, because such a
-Session might belong to that task. `prune` never removes an unreadable Session
-and names each one it skipped.
+read, with status `unreadable`, and Sessions that declare a schema version this
+CLI does not read, with status `unsupported` and the declared `schema_version`.
+`list --task` fails instead, because such a Session might belong to that task.
+`prune` never removes an unreadable Session and names each one it skipped; it
+fails without removing anything while a Session declares an unsupported schema
+version.
 
 Use `--root PATH` to point at a sessions directory other than
 `<cwd>/.agent-loop/sessions`. See [UPGRADING.md](../UPGRADING.md) for the move

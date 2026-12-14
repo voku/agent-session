@@ -152,7 +152,7 @@ final class SessionStore
      *
      * Fails closed: an unreadable Session makes the listing incomplete, so this
      * throws instead of returning a partial list. Reporting callers that must
-     * render the rest use `readable()` together with `unreadable()`.
+     * render the rest use `listing()`.
      *
      * @throws UnreadableSessionMetadata listing every unreadable Session under the root
      * @throws UnsupportedSessionMetadataVersion when a Session declares a schema version this store does not read
@@ -161,13 +161,66 @@ final class SessionStore
      */
     public function all(string $root): array
     {
-        $scan = $this->scan($root);
-        $this->throwUnsupported($scan);
-        if ($scan['unreadable'] !== []) {
-            throw new UnreadableSessionMetadata($scan['unreadable']);
+        $listing = $this->listing($root);
+        $this->throwUnsupported($listing);
+        if ($listing->unreadable !== []) {
+            throw new UnreadableSessionMetadata($listing->unreadable);
         }
 
-        return $scan['sessions'];
+        return $listing->sessions;
+    }
+
+    /**
+     * Every Session directory under the root, sorted into readable Sessions,
+     * unreadable entries and entries without a schema version this store reads.
+     * Never throws for metadata content, so one Session this store cannot use
+     * does not hide the others.
+     *
+     * A Session directory is what `exists()` accepts: a real directory directly
+     * under the root that holds a regular `session.json`. Anything else is in
+     * none of the three groups: a symlinked directory, a directory without
+     * `session.json`, one whose `session.json` is a symlink or not a regular
+     * file, and a directory this process may not enter.
+     *
+     * It takes no store lock: like `readable()`, it can fail with "Session not
+     * found" when a Session is removed while it runs.
+     *
+     * Meant for reporting and housekeeping. Task selection must not be rebuilt
+     * on top of this - `allForTask()`, `openForTask()` and `activeForTask()`
+     * fail closed instead, because an entry in `unreadable` or `unsupported`
+     * carries no task id and might belong to the task.
+     */
+    public function listing(string $root): SessionListing
+    {
+        $sessions = [];
+        $unreadable = [];
+        $unsupported = [];
+        if (!is_dir($root)) {
+            return new SessionListing($sessions, $unreadable, $unsupported);
+        }
+
+        $entries = scandir($root) ?: [];
+        sort($entries, SORT_STRING);
+        foreach ($entries as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $this->pathFor($root, $entry);
+            if (is_link($path) || !is_dir($path) || !$this->exists($root, $entry)) {
+                continue;
+            }
+            try {
+                $sessions[] = $this->load($root, $entry);
+            } catch (UnreadableSessionMetadata $e) {
+                array_push($unreadable, ...$e->entries);
+            } catch (UnsupportedSessionMetadataVersion $e) {
+                $unsupported[] = new UnsupportedSessionVersionEntry($entry, $path, $e->metadataPath, $e->declaredVersion);
+            }
+        }
+
+        usort($sessions, static fn (Session $a, Session $b): int => strcmp($a->id, $b->id));
+
+        return new SessionListing($sessions, $unreadable, $unsupported);
     }
 
     /**
@@ -180,7 +233,8 @@ final class SessionStore
      *
      * An unsupported metadata schema version is not "unreadable": the file
      * decodes, it was written by an owner this store does not understand, and it
-     * still throws `UnsupportedSessionMetadataVersion` as everywhere else.
+     * still throws `UnsupportedSessionMetadataVersion` here. `listing()` is the
+     * report that does not throw for it.
      *
      * @throws UnsupportedSessionMetadataVersion
      *
@@ -188,10 +242,10 @@ final class SessionStore
      */
     public function readable(string $root): array
     {
-        $scan = $this->scan($root);
-        $this->throwUnsupported($scan);
+        $listing = $this->listing($root);
+        $this->throwUnsupported($listing);
 
-        return $scan['sessions'];
+        return $listing->sessions;
     }
 
     /**
@@ -199,13 +253,14 @@ final class SessionStore
      * or decoded, ordered by id. Never throws for metadata content.
      *
      * A Session with an unsupported schema version decodes, so it is not listed
-     * here; `load()` and the listings report it as `UnsupportedSessionMetadataVersion`.
+     * here; `listing()` reports it in `unsupported`, and `load()`, `all()` and
+     * `readable()` throw `UnsupportedSessionMetadataVersion` for it.
      *
      * @return list<UnreadableSessionEntry>
      */
     public function unreadable(string $root): array
     {
-        return $this->scan($root)['unreadable'];
+        return $this->listing($root)->unreadable;
     }
 
     /**
@@ -229,14 +284,14 @@ final class SessionStore
             throw new RuntimeException('Selecting Sessions requires a non-empty task id.');
         }
 
-        $scan = $this->scan($root);
-        $this->throwUnsupported($scan);
-        if ($scan['unreadable'] !== []) {
-            throw new UnreadableSessionMetadata($scan['unreadable'], $taskId);
+        $listing = $this->listing($root);
+        $this->throwUnsupported($listing);
+        if ($listing->unreadable !== []) {
+            throw new UnreadableSessionMetadata($listing->unreadable, $taskId);
         }
 
         return array_values(array_filter(
-            $scan['sessions'],
+            $listing->sessions,
             static fn (Session $session): bool => $session->taskId === $taskId,
         ));
     }
@@ -545,6 +600,10 @@ final class SessionStore
      *
      * An unreadable Session has no status or age this store can read, so it is
      * never removed and never aborts the prune; list it with `unreadable()`.
+     * An unsupported schema version still aborts the prune before anything is
+     * removed; `listing()` names the Session that declares it.
+     *
+     * @throws UnsupportedSessionMetadataVersion
      *
      * @param list<SessionStatus> $statuses statuses eligible for pruning
      * @return list<string>
@@ -738,56 +797,16 @@ final class SessionStore
     }
 
     /**
-     * Read the Session directories under a root, sorting each into a readable
-     * Session, an unreadable entry, or an unsupported schema version.
-     *
-     * @return array{
-     *     sessions: list<Session>,
-     *     unreadable: list<UnreadableSessionEntry>,
-     *     unsupported: list<UnsupportedSessionMetadataVersion>,
-     * }
-     */
-    private function scan(string $root): array
-    {
-        $scan = ['sessions' => [], 'unreadable' => [], 'unsupported' => []];
-        if (!is_dir($root)) {
-            return $scan;
-        }
-
-        $entries = scandir($root) ?: [];
-        sort($entries, SORT_STRING);
-        foreach ($entries as $entry) {
-            if ($entry === '.' || $entry === '..') {
-                continue;
-            }
-            $path = $this->pathFor($root, $entry);
-            if (is_link($path) || !is_dir($path) || !$this->exists($root, $entry)) {
-                continue;
-            }
-            try {
-                $scan['sessions'][] = $this->load($root, $entry);
-            } catch (UnreadableSessionMetadata $e) {
-                array_push($scan['unreadable'], ...$e->entries);
-            } catch (UnsupportedSessionMetadataVersion $e) {
-                $scan['unsupported'][] = $e;
-            }
-        }
-
-        usort($scan['sessions'], static fn (Session $a, Session $b): int => strcmp($a->id, $b->id));
-
-        return $scan;
-    }
-
-    /**
      * An unsupported schema version keeps failing closed with its own exception,
-     * exactly as it did before unreadable Sessions became reportable.
-     *
-     * @param array{unsupported: list<UnsupportedSessionMetadataVersion>} $scan
+     * exactly as it did before unreadable Sessions became reportable. When
+     * several Sessions declare one, the first by directory name is the one named.
      */
-    private function throwUnsupported(array $scan): void
+    private function throwUnsupported(SessionListing $listing): void
     {
-        if ($scan['unsupported'] !== []) {
-            throw $scan['unsupported'][0];
+        if ($listing->unsupported !== []) {
+            $first = $listing->unsupported[0];
+
+            throw new UnsupportedSessionMetadataVersion($first->metadataPath, $first->declaredVersion);
         }
     }
 
