@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- The Composer dist archive no longer ships development-only files:
+  `.claude/`, `.release/`, `AGENTS.md`, `CODE_OF_CONDUCT.md`,
+  `CONTRIBUTING.md`, `SECURITY.md`, `docs/` and `renovate.json` are marked
+  `export-ignore`. The documentation stays in the repository on GitHub;
+  `bin/agent-session`, `src/`, `resources/` (the skill files
+  `PackageResources` points at), `README.md`, `CHANGELOG.md`, `UPGRADING.md`
+  and `LICENSE` still ship.
+
 ## 0.7.5 - 2026-12-14
 
 ### Added

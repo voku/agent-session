@@ -80,10 +80,16 @@ jobs:
           }
           check_present 'src/PackageResources.php'
           check_present 'resources/skills/agent-session-maintainer/SKILL.md'
+          check_present 'bin/agent-session'
           check_absent 'tests/'
           check_absent 'phpunit.xml'
           check_absent 'phpstan.neon.dist'
           check_absent 'Makefile'
+          check_absent 'docs/'
+          check_absent 'AGENTS.md'
+          check_absent '.claude/'
+          check_absent '.release/'
+          check_absent 'renovate.json'
 
   boundary:
     name: Stable dependency boundary
