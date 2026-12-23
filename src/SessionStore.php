@@ -347,12 +347,34 @@ final class SessionStore
         return $open[0] ?? null;
     }
 
-    public function claim(Session $session, ?string $by, ?string $baseCommit): Session
+    /**
+     * Claim a Session for an actor.
+     *
+     * The owner is checked on the metadata reloaded under the store lock, so of
+     * two actors that claim an unclaimed Session at once only the first succeeds.
+     * A live claim by someone else is refused unless $force takes it over.
+     */
+    public function claim(Session $session, ?string $by, ?string $baseCommit, bool $force = false): Session
     {
         $root = $this->rootFor($session);
         $lock = $this->lockRoot($root);
         try {
             $current = $this->load($root, $session->id);
+            if (
+                !$force
+                && $by !== null
+                && trim($by) !== ''
+                && $current->claimedBy !== null
+                && $current->claimedBy !== trim($by)
+                && $current->status === SessionStatus::ACTIVE
+            ) {
+                throw new RuntimeException(sprintf(
+                    "Session '%s' is already claimed by '%s'. Use --force to take it over.",
+                    $current->id,
+                    $current->claimedBy,
+                ));
+            }
+
             $updated = new Session(
                 $current->id,
                 $current->taskId,

@@ -121,20 +121,12 @@ final class Cli
             throw new \InvalidArgumentException('claim requires --by <actor>.');
         }
 
-        if (
-            $session->claimedBy !== null
-            && $session->claimedBy !== trim($by)
-            && $session->status === SessionStatus::ACTIVE
-            && !$this->hasFlag($parsed['options'], 'force')
-        ) {
-            throw new \RuntimeException(sprintf(
-                "Session '%s' is already claimed by '%s'. Use --force to take it over.",
-                $session->id,
-                $session->claimedBy,
-            ));
-        }
-
-        $session = $this->store->claim($session, $by, $this->stringOption($parsed['options'], 'base-commit'));
+        $session = $this->store->claim(
+            $session,
+            $by,
+            $this->stringOption($parsed['options'], 'base-commit'),
+            $this->hasFlag($parsed['options'], 'force'),
+        );
         fwrite($this->out, sprintf("Claimed session '%s' for '%s'.\n", $session->id, (string) $session->claimedBy));
 
         return 0;

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.7.7 - 2026-12-23
+
+### Fixed
+
+- Two actors that claim the same unclaimed Session at the same moment no longer
+  both succeed. The owner is now checked under the store lock, so the second one
+  is refused. `SessionStore::claim()` refuses a live claim by someone else too;
+  pass `force: true` to take it over, as `claim --force` does.
+
 ## 0.7.6 - 2026-12-18
 
 ### Changed

@@ -145,6 +145,26 @@ final class TaskSessionOwnershipTest extends TestCase
         $store->setStatus($stale, SessionStatus::BLOCKED);
     }
 
+    public function testClaimRefusesAnOwnerThatAnotherProcessRecordedMeanwhile(): void
+    {
+        $store = new SessionStore();
+        $session = $store->create($this->root, 'TASK-A');
+        $stale = $store->load($this->root, $session->id);
+        self::assertNull($stale->claimedBy);
+        $store->claim($session, 'lars', null);
+
+        try {
+            $store->claim($stale, 'mara', null);
+            self::fail('A claim from a stale, unclaimed Session must not replace the owner.');
+        } catch (RuntimeException $e) {
+            self::assertStringContainsString("already claimed by 'lars'", $e->getMessage());
+        }
+
+        self::assertSame('lars', $store->load($this->root, $session->id)->claimedBy);
+        self::assertSame('lars', $store->claim($stale, 'lars', 'abc123')->claimedBy);
+        self::assertSame('mara', $store->claim($stale, 'mara', null, force: true)->claimedBy);
+    }
+
     public function testStaleWorkingMemoryMutationsPreserveCurrentClosureMetadata(): void
     {
         $store = new SessionStore();
