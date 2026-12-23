@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.7.7 - 2026-12-23
+
 ### Fixed
 
 - Two actors that claim the same unclaimed Session at the same moment no longer
