@@ -38,7 +38,7 @@ away from the older `session_plan/` default.
 | Command | Purpose |
 | --- | --- |
 | `start --task ID [--by ACTOR] [--base-commit SHA] [--slug S] [--ephemeral]` | Start a session |
-| `claim <id> --by ACTOR [--base-commit SHA] [--force]` | Claim a session; refuses a live claim by someone else unless `--force` (a sequential check: concurrent claims on an unclaimed Session are not refused) |
+| `claim <id> --by ACTOR [--base-commit SHA] [--force]` | Claim a session; refuses a live claim by someone else unless `--force` |
 | `record <id> --kind decision\|assumption --title T [--body TEXT]` | Add a decision or assumption |
 | `checkpoint <id> --title T [--body TEXT]` | Add a checkpoint |
 | `validation record <id> --contract-revision N --command C --status passed\|failed --exit-code N` | Record a run-local validation observation |
