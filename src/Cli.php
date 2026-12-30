@@ -62,7 +62,9 @@ final class Cli
         $command = array_shift($tokens) ?? 'help';
 
         // Asking for help must never run the command.
-        if ($command !== 'validation' && (in_array('--help', $tokens, true) || in_array('-h', $tokens, true))) {
+        // "-h" right after an option is the value of that option, as parseOptions() reads it.
+        $parsed = $this->parseOptions($tokens);
+        if ($command !== 'validation' && (isset($parsed['options']['help']) || in_array('-h', $parsed['arguments'], true))) {
             return $this->helpCommand();
         }
 
@@ -264,7 +266,7 @@ final class Cli
                 'sessions' => array_map(static fn (Session $session): array => $session->toArray(), $sessions),
                 'unreadable' => array_map(static fn (UnreadableSessionEntry $entry): array => $entry->toArray(), $unreadable),
                 'unsupported' => array_map(static fn (UnsupportedSessionVersionEntry $entry): array => $entry->toArray(), $unsupported),
-            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n");
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . "\n");
 
             return 0;
         }

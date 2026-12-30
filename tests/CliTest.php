@@ -59,6 +59,35 @@ final class CliTest extends TestCase
         self::assertSame([], (new SessionStore())->listing($this->root)->sessions);
     }
 
+    public function testAHelpFlagInThePlaceOfAValueIsThatValue(): void
+    {
+        self::assertSame(0, $this->invoke(['start', '--task', 'TASK-1', '--root', $this->root]));
+        $id = $this->firstSessionId();
+
+        self::assertSame(0, $this->invoke(['checkpoint', $id, '--title', '-h', '--root', $this->root]));
+
+        self::assertSame('-h', (new SessionStore())->load($this->root, $id)->checkpoints[0]['title'] ?? null);
+        self::assertStringContainsString('Usage:', $this->printed(['checkpoint', '-h']));
+    }
+
+    public function testAPathThatIsNotUtf8DoesNotSuppressTheJsonList(): void
+    {
+        $root = $this->root . "/\xFF";
+        if (!@mkdir($root)) {
+            self::markTestSkipped('This filesystem takes only UTF-8 names.');
+        }
+        self::assertSame(0, $this->invoke(['start', '--task', 'TASK-1', '--root', $root]));
+        mkdir($root . '/broken');
+        file_put_contents($root . '/broken/session.json', '{');
+
+        $payload = json_decode($this->printed(['list', '--format=json', '--root', $root]), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($payload);
+        self::assertIsArray($payload['sessions']);
+        self::assertIsArray($payload['unreadable']);
+        self::assertSame([1, 1], [count($payload['sessions']), count($payload['unreadable'])]);
+    }
+
     public function testAnUnknownOptionStatusOrFormatIsRefused(): void
     {
         foreach (['--stauts=active', '--status=actve', '--format=yaml'] as $option) {
