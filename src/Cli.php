@@ -61,6 +61,13 @@ final class Cli
         array_shift($tokens);
         $command = array_shift($tokens) ?? 'help';
 
+        // Asking for help must never run the command.
+        // "-h" right after an option is the value of that option, as parseOptions() reads it.
+        $parsed = $this->parseOptions($tokens);
+        if ($command !== 'validation' && (isset($parsed['options']['help']) || in_array('-h', $parsed['arguments'], true))) {
+            return $this->helpCommand();
+        }
+
         try {
             return match ($command) {
                 'start' => $this->startCommand($tokens),
@@ -88,6 +95,7 @@ final class Cli
     private function startCommand(array $tokens): int
     {
         $parsed = $this->parseOptions($tokens);
+        $this->assertOnlyOptions($parsed['options'], ['root', 'task', 'slug', 'by', 'base-commit', 'ephemeral']);
         $root = $this->resolveRoot($parsed['options']);
 
         $session = $this->store->create(
@@ -113,6 +121,7 @@ final class Cli
     private function claimCommand(array $tokens): int
     {
         $parsed = $this->parseOptions($tokens);
+        $this->assertOnlyOptions($parsed['options'], ['root', 'by', 'base-commit', 'force']);
         $root = $this->resolveRoot($parsed['options']);
         $session = $this->store->load($root, $this->requireId($parsed['arguments']));
 
@@ -156,6 +165,7 @@ final class Cli
     private function recordCommand(array $tokens): int
     {
         $parsed = $this->parseOptions($tokens);
+        $this->assertOnlyOptions($parsed['options'], ['root', 'kind', 'title', 'body']);
         $root = $this->resolveRoot($parsed['options']);
         $session = $this->store->load($root, $this->requireId($parsed['arguments']));
 
@@ -176,6 +186,7 @@ final class Cli
     private function closeCommand(array $tokens): int
     {
         $parsed = $this->parseOptions($tokens);
+        $this->assertOnlyOptions($parsed['options'], ['root', 'status', 'reason']);
         $root = $this->resolveRoot($parsed['options']);
         $session = $this->store->load($root, $this->requireId($parsed['arguments']));
 
@@ -200,6 +211,7 @@ final class Cli
     private function reopenCommand(array $tokens): int
     {
         $parsed = $this->parseOptions($tokens);
+        $this->assertOnlyOptions($parsed['options'], ['root', 'reason']);
         $root = $this->resolveRoot($parsed['options']);
         $session = $this->store->load($root, $this->requireId($parsed['arguments']));
 
@@ -218,8 +230,17 @@ final class Cli
     private function listCommand(array $tokens): int
     {
         $parsed = $this->parseOptions($tokens);
+        $this->assertOnlyOptions($parsed['options'], ['root', 'status', 'task', 'format']);
         $root = $this->resolveRoot($parsed['options']);
-        $statusFilter = SessionStatus::tryFromString($this->stringOption($parsed['options'], 'status') ?? '');
+        $statusValue = $this->stringOption($parsed['options'], 'status');
+        $statusFilter = $statusValue === null ? null : SessionStatus::tryFromString($statusValue);
+        if ($statusValue !== null && $statusFilter === null) {
+            throw new \InvalidArgumentException('Unknown --status: ' . $statusValue);
+        }
+        $format = $this->stringOption($parsed['options'], 'format') ?? 'text';
+        if (!in_array($format, ['text', 'json'], true)) {
+            throw new \InvalidArgumentException('--format must be text or json.');
+        }
         $taskFilter = $this->stringOption($parsed['options'], 'task');
 
         // An unfiltered listing is a report, so it renders what it can read and
@@ -235,11 +256,23 @@ final class Cli
             $unreadable = $listing->unreadable;
             $unsupported = $listing->unsupported;
         }
+        if ($statusFilter !== null) {
+            $sessions = array_values(array_filter($sessions, static fn (Session $session): bool => $session->status === $statusFilter));
+        }
+        if ($format === 'json') {
+            fwrite($this->out, json_encode([
+                'schema_version' => '1.0',
+                'type' => 'session-list',
+                'sessions' => array_map(static fn (Session $session): array => $session->toArray(), $sessions),
+                'unreadable' => array_map(static fn (UnreadableSessionEntry $entry): array => $entry->toArray(), $unreadable),
+                'unsupported' => array_map(static fn (UnsupportedSessionVersionEntry $entry): array => $entry->toArray(), $unsupported),
+            ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR) . "\n");
+
+            return 0;
+        }
+
         $shown = 0;
         foreach ($sessions as $session) {
-            if ($statusFilter !== null && $session->status !== $statusFilter) {
-                continue;
-            }
             fwrite($this->out, sprintf(
                 "%-40s %-8s task=%s claimed_by=%s%s\n",
                 $session->id,
@@ -282,6 +315,7 @@ final class Cli
     private function showCommand(array $tokens): int
     {
         $parsed = $this->parseOptions($tokens);
+        $this->assertOnlyOptions($parsed['options'], ['root']);
         $root = $this->resolveRoot($parsed['options']);
         $session = $this->store->load($root, $this->requireId($parsed['arguments']));
 
@@ -324,6 +358,7 @@ final class Cli
             throw new \InvalidArgumentException('Unknown validation action: ' . $action);
         }
         $parsed = $this->parseOptions($tokens);
+        $this->assertOnlyOptions($parsed['options'], ['root', 'contract-revision', 'command', 'status', 'exit-code', 'duration-ms', 'by', 'note', 'implementation-snapshot']);
         $session = $this->store->load($this->resolveRoot($parsed['options']), $this->requireId($parsed['arguments']));
         $revision = $this->requiredPositiveInt($this->stringOption($parsed['options'], 'contract-revision'), '--contract-revision');
         $exitCode = $this->requiredNonNegativeInt($this->stringOption($parsed['options'], 'exit-code'), '--exit-code');
@@ -415,7 +450,7 @@ final class Cli
           record      Add a record.      <id> --kind decision|assumption --title T [--body TEXT]
           close       Close a session.   <id> --status done|dropped [--reason TEXT]
           reopen      Reopen a session.  <id> --reason TEXT (only a Session closed as done)
-          list        List sessions.     [--status STATUS] [--task ID]
+          list        List sessions.     [--status STATUS] [--task ID] [--format text|json]
           show        Show metadata.     <id>
           handoff     Resume packet.     <id> [--format md|json]
           validation  Record run-local validation observation. <record> <id> [options]
