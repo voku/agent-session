@@ -42,7 +42,7 @@ away from the older `session_plan/` default.
 | `record <id> --kind decision\|assumption --title T [--body TEXT]` | Add a decision or assumption |
 | `checkpoint <id> --title T [--body TEXT]` | Add a checkpoint |
 | `validation record <id> --contract-revision N --command C --status passed\|failed --exit-code N` | Record a run-local validation observation |
-| `list [--status STATUS] [--task ID]`, `show <id>` | Inspect sessions |
+| `list [--status STATUS] [--task ID] [--format text\|json]`, `show <id>` | Inspect sessions |
 | `handoff <id> [--format md\|json]` | Resume packet for a fresh agent |
 | `close <id> --status done\|dropped [--reason TEXT]`, `reopen <id> --reason TEXT` | Close or reopen (only a Session closed as done) |
 | `prune [--keep-days N] [--status done,dropped] [--dry-run]` | Retention cleanup |

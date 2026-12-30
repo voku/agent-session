@@ -38,6 +38,36 @@ final class CliTest extends TestCase
         self::assertSame(SessionStatus::DONE, $store->load($this->root, $id)->status);
     }
 
+    public function testListPrintsJsonAndFiltersByStatus(): void
+    {
+        self::assertSame(0, $this->invoke(['start', '--task', 'TASK-1', '--root', $this->root]));
+        self::assertSame(0, $this->invoke(['start', '--task', 'TASK-2', '--root', $this->root]));
+        $store = new SessionStore();
+        $store->close($store->allForTask($this->root, 'TASK-2')[0], SessionStatus::DONE);
+
+        $payload = json_decode($this->printed(['list', '--format=json', '--status=active', '--root', $this->root]), true, 512, JSON_THROW_ON_ERROR);
+
+        self::assertIsArray($payload);
+        self::assertSame(['1.0', 'session-list', [], []], [$payload['schema_version'], $payload['type'], $payload['unreadable'], $payload['unsupported']]);
+        self::assertSame([$store->allForTask($this->root, 'TASK-1')[0]->toArray()], $payload['sessions']);
+    }
+
+    public function testHelpNeverRunsTheCommand(): void
+    {
+        self::assertStringContainsString('Usage:', $this->printed(['list', '--help', '--root', $this->root]));
+        self::assertStringContainsString('Usage:', $this->printed(['start', '--task', 'TASK-1', '--root', $this->root, '--help']));
+        self::assertSame([], (new SessionStore())->listing($this->root)->sessions);
+    }
+
+    public function testAnUnknownOptionStatusOrFormatIsRefused(): void
+    {
+        foreach (['--stauts=active', '--status=actve', '--format=yaml'] as $option) {
+            self::assertSame(1, $this->invoke(['list', $option, '--root', $this->root]), $option);
+        }
+        self::assertSame(1, $this->invoke(['start', '--task', 'TASK-1', '--ephemerel', '--root', $this->root]));
+        self::assertSame([], (new SessionStore())->listing($this->root)->sessions);
+    }
+
     public function testValueTakingLongOptionsAcceptEqualsFormWithoutWeakeningCheckpointOptionValidation(): void
     {
         self::assertSame(0, $this->invoke([
@@ -301,6 +331,20 @@ final class CliTest extends TestCase
     private function invoke(array $args): int
     {
         return (new Cli())->run(['agent-session', ...$args]);
+    }
+
+    /** @param list<string> $args */
+    private function printed(array $args): string
+    {
+        ob_start();
+        try {
+            $exit = $this->invoke($args);
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+        self::assertSame(0, $exit);
+
+        return $output;
     }
 
     private function firstSessionId(): string

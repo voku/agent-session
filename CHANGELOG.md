@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- `list --format json` prints the Sessions as JSON (`type` `session-list`), with
+  the unreadable and unsupported ones in lists of their own. `--format` was
+  ignored before.
+
+### Fixed
+
+- `<command> --help` prints the help. Before, `list --help` and
+  `show <id> --help` ran the command.
+
+### Changed
+
+- Every command refuses an option it does not know, and `list` refuses an
+  unknown `--status`. Both were ignored before, so a typo such as
+  `--stauts active` listed every Session.
+
 ## 0.7.7 - 2026-12-23
 
 ### Fixed

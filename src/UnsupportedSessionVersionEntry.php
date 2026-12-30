@@ -30,4 +30,15 @@ final readonly class UnsupportedSessionVersionEntry
         public ?string $declaredVersion,
     ) {
     }
+
+    /** @return array{id: string, path: string, metadata_path: string, declared_version: string|null} */
+    public function toArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'path' => $this->path,
+            'metadata_path' => $this->metadataPath,
+            'declared_version' => $this->declaredVersion,
+        ];
+    }
 }
