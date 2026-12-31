@@ -35,8 +35,6 @@ Run the repository's declared gate before claiming completion:
 composer ci
 ```
 
-This includes strict Composer validation, PHPUnit, and PHPStan.
-
 ## Releases
 
 Releases are marker-driven. A `.release/<version>.json` marker must point at a release-ready commit whose own `CHANGELOG.md` contains that version. Do not create or move release tags by hand when the repository workflow can do it.
