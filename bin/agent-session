@@ -65,7 +65,10 @@ if (!$asksForVersion && class_exists(Cli::class)) {
 // local install can leave one behind - and preferring it silently loads that copy's dependencies
 // instead of the project's. The failure mode is a method or property that "does not exist" while the
 // installed version plainly has it.
+// Composer's own vendor/bin/agent-session says which autoloader is the project's.
+$composerAutoload = $GLOBALS['_composer_autoload_path'] ?? null;
 $autoloadCandidates = [
+    ...(is_string($composerAutoload) ? [$composerAutoload] : []),
     __DIR__ . '/../../../autoload.php',
     __DIR__ . '/../vendor/autoload.php',
     getcwd() . '/vendor/autoload.php',

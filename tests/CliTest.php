@@ -78,6 +78,25 @@ final class CliTest extends TestCase
         self::assertSame([0, 'agent-session ' . $version], $this->runBinary(['--version']));
     }
 
+    public function testTheVersionIsFoundThroughComposersProxyFromASubdirectory(): void
+    {
+        // A path repository: the package is linked, has no vendor of its own, and the current directory has none either.
+        $package = $this->root . '/package/bin';
+        mkdir($package, 0o775, true);
+        copy(dirname(__DIR__) . '/bin/agent-session', $package . '/agent-session');
+        $proxy = $this->root . '/proxy.php';
+        file_put_contents($proxy, sprintf(
+            "<?php\n\$GLOBALS['_composer_autoload_path'] = %s;\nreturn include %s;\n",
+            var_export(dirname(__DIR__) . '/vendor/autoload.php', true),
+            var_export($package . '/agent-session', true),
+        ));
+
+        exec('cd ' . escapeshellarg($package) . ' && ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($proxy) . ' --version 2>&1', $output, $exit);
+
+        self::assertSame(0, $exit, implode("\n", $output));
+        self::assertStringContainsString('agent-session ' . InstalledVersions::getPrettyVersion('voku/agent-session'), implode("\n", $output));
+    }
+
     public function testAHelpFlagInThePlaceOfAValueIsThatValue(): void
     {
         self::assertSame(0, $this->invoke(['start', '--task', 'TASK-1', '--root', $this->root]));
