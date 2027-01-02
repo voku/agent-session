@@ -5,7 +5,11 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.7.10 - 2027-01-02
+
+### Fixed
+
+- The handoff keeps letters such as "Å" and "х" whole. It cut them in two, and the text was no valid UTF-8 any more.
 
 ## 0.7.9 - 2027-01-02
 

@@ -145,7 +145,7 @@ final readonly class SessionHandoffProjector
     private function meaningful(string $body): ?string
     {
         $kept = [];
-        foreach (preg_split('/\R/', $body) ?: [] as $line) {
+        foreach (preg_split('/(*BSR_ANYCRLF)\R/', $body) ?: [] as $line) {
             $line = rtrim($line);
             $trimmed = trim($line);
             if ($trimmed === '') {

@@ -50,6 +50,15 @@ final class SessionHandoffTest extends TestCase
         self::assertStringContainsString('*nothing recorded*', $handoff->toMarkdown());
     }
 
+    /** One byte of these letters alone would be a line break. */
+    public function testLettersStayWhole(): void
+    {
+        $session = (new SessionStore())->create($this->root, 'TASK-A', 'letters', 'lars');
+        file_put_contents($session->path . '/plan.md', "# Plan: TASK-A\n\n## Goal\n\nFind Åkerberg, хлеб and Ņ.\r\nKeep the rest.\n");
+
+        self::assertSame("Find Åkerberg, хлеб and Ņ.\nKeep the rest.", (new SessionHandoffProjector())->project($session)->goal);
+    }
+
     public function testFilledWorkingMemoryBecomesAResumePacketWithoutInventingAuthority(): void
     {
         $store = new SessionStore();
