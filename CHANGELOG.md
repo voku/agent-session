@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- `agent-session --version` prints the installed version.
+
+### Fixed
+
+- `agent-session` without a command, also with only `--root`, prints the help.
+  Before, it said `Unknown command: --root`.
+
 ## 0.7.8 - 2026-12-30
 
 ### Added

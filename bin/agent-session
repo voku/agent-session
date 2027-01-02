@@ -38,7 +38,11 @@ $withDefaultRoot = static function (array $arguments): array {
     return $arguments;
 };
 
-$argv = $withDefaultRoot($argv);
+// Only Composer knows the installed version, so this one option needs its autoloader below.
+$asksForVersion = array_slice($argv, 1) === ['--version'];
+if (!$asksForVersion) {
+    $argv = $withDefaultRoot($argv);
+}
 
 spl_autoload_register(static function (string $class): void {
     $prefix = 'voku\\AgentSession\\';
@@ -52,7 +56,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
-if (class_exists(Cli::class)) {
+if (!$asksForVersion && class_exists(Cli::class)) {
     exit((new Cli())->run($argv));
 }
 

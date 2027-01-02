@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentSession\Tests;
 
+use Composer\InstalledVersions;
 use PHPUnit\Framework\TestCase;
 use voku\AgentSession\Cli;
 use voku\AgentSession\SessionStatus;
@@ -57,6 +58,24 @@ final class CliTest extends TestCase
         self::assertStringContainsString('Usage:', $this->printed(['list', '--help', '--root', $this->root]));
         self::assertStringContainsString('Usage:', $this->printed(['start', '--task', 'TASK-1', '--root', $this->root, '--help']));
         self::assertSame([], (new SessionStore())->listing($this->root)->sessions);
+    }
+
+    public function testTheBinaryWithoutACommandPrintsTheHelp(): void
+    {
+        foreach ([[], ['--root=' . $this->root], ['--root', $this->root]] as $args) {
+            [$exit, $output] = $this->runBinary($args);
+
+            self::assertSame(0, $exit, $output);
+            self::assertStringContainsString('Usage:', $output);
+        }
+    }
+
+    public function testTheBinaryPrintsTheInstalledVersion(): void
+    {
+        $version = InstalledVersions::getPrettyVersion('voku/agent-session');
+        self::assertIsString($version);
+
+        self::assertSame([0, 'agent-session ' . $version], $this->runBinary(['--version']));
     }
 
     public function testAHelpFlagInThePlaceOfAValueIsThatValue(): void
@@ -374,6 +393,18 @@ final class CliTest extends TestCase
         self::assertSame(0, $exit);
 
         return $output;
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{int, string}
+     */
+    private function runBinary(array $args): array
+    {
+        $command = implode(' ', array_map('escapeshellarg', [PHP_BINARY, dirname(__DIR__) . '/bin/agent-session', ...$args]));
+        exec($command . ' 2>&1', $lines, $exit);
+
+        return [$exit, implode("\n", $lines)];
     }
 
     private function firstSessionId(): string
