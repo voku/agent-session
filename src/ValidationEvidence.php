@@ -6,6 +6,7 @@ namespace voku\AgentSession;
 
 final readonly class ValidationEvidence
 {
+    /** @param string|null $headCommit the commit that was checked out when the command was observed; null when unknown */
     public function __construct(
         public string $taskId,
         public int $contractRevision,
@@ -17,13 +18,14 @@ final readonly class ValidationEvidence
         public ?string $note,
         public string $executedAt,
         public ?string $implementationSnapshot = null,
+        public ?string $headCommit = null,
     ) {
     }
 
     /** @return array<string, int|string|null> */
     public function toArray(): array
     {
-        return [
+        $data = [
             'schema_version' => '2.0',
             'task_id' => $this->taskId,
             'contract_revision' => $this->contractRevision,
@@ -36,5 +38,11 @@ final readonly class ValidationEvidence
             'note' => $this->note,
             'executed_at' => $this->executedAt,
         ];
+        // Present only when it was recorded, so the digest a caller took of an older record stays the same.
+        if ($this->headCommit !== null) {
+            $data['head_commit'] = $this->headCommit;
+        }
+
+        return $data;
     }
 }

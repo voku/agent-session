@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+- `ValidationEvidenceStore::record()` takes `headCommit`, the commit that was
+  checked out when the command was observed. The record keeps it as
+  `head_commit`, so a caller can tell whether a later commit changed something
+  the command may read. Records without it stay valid and unchanged.
+
 ## 0.7.9 - 2027-01-02
 
 ### Added
