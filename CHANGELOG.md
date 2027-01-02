@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.7.11 - 2027-01-02
+
+### Added
+
+- `ValidationEvidenceStore::record()` takes `headCommit`, the commit that was
+  checked out when the command was observed. The record keeps it as
+  `head_commit`, so a caller can tell whether a later commit changed something
+  the command may read. Records without it stay valid and unchanged.
+
 ## 0.7.10 - 2027-01-02
 
 ### Fixed

@@ -23,6 +23,7 @@ final class ValidationEvidenceStore
         ?string $recordedBy = null,
         ?string $note = null,
         ?string $implementationSnapshot = null,
+        ?string $headCommit = null,
     ): ValidationEvidence {
         $command = trim($command);
         if ($contractRevision < 1) {
@@ -39,6 +40,7 @@ final class ValidationEvidenceStore
             throw new RuntimeException('--duration-ms must be non-negative.');
         }
         $implementationSnapshot = $this->snapshot($implementationSnapshot);
+        $headCommit = $this->commit($headCommit);
 
         $evidence = new ValidationEvidence(
             $session->taskId,
@@ -51,6 +53,7 @@ final class ValidationEvidenceStore
             $this->nullable($note),
             (new DateTimeImmutable('now'))->format(DateTimeInterface::ATOM),
             $implementationSnapshot,
+            $headCommit,
         );
         $encoded = json_encode($evidence->toArray(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         if (file_put_contents($this->path($session), $encoded . "\n", FILE_APPEND) === false) {
@@ -72,6 +75,9 @@ final class ValidationEvidenceStore
         }
         if ($evidence->implementationSnapshot !== null) {
             $line .= '- Implementation snapshot: ' . $evidence->implementationSnapshot . "\n";
+        }
+        if ($evidence->headCommit !== null) {
+            $line .= '- Commit checked out: ' . $evidence->headCommit . "\n";
         }
         if ($evidence->durationMs !== null) {
             $line .= '- Duration: ' . $evidence->durationMs . "ms\n";
@@ -133,6 +139,7 @@ final class ValidationEvidenceStore
                 $this->nullableValue($data['note'] ?? null),
                 $data['executed_at'],
                 $this->snapshotValue($data['implementation_snapshot'] ?? null),
+                $this->commitValue($data['head_commit'] ?? null),
             );
         }
 
@@ -255,6 +262,25 @@ final class ValidationEvidenceStore
         }
 
         return $value;
+    }
+
+    private function commit(?string $value): ?string
+    {
+        $value = $this->nullable($value);
+        if ($value !== null && preg_match('/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/D', $value) !== 1) {
+            throw new RuntimeException('head_commit must be a full commit id.');
+        }
+
+        return $value;
+    }
+
+    private function commitValue(mixed $value): ?string
+    {
+        if ($value !== null && !is_string($value)) {
+            throw new RuntimeException('Invalid validation evidence head_commit.');
+        }
+
+        return $this->commit($value);
     }
 
     private function snapshotValue(mixed $value): ?string
