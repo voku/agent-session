@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `head_commit`, so a caller can tell whether a later commit changed something
   the command may read. Records without it stay valid and unchanged.
 
+## 0.7.10 - 2027-01-02
+
+### Fixed
+
+- The handoff keeps letters such as "Å" and "х" whole. It cut them in two, and the text was no valid UTF-8 any more.
+
 ## 0.7.9 - 2027-01-02
 
 ### Added
