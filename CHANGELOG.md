@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+- The handoff keeps letters such as "Å" and "х" whole. It cut them in two, and the text was no valid UTF-8 any more.
+
 ## 0.7.9 - 2027-01-02
 
 ### Added
