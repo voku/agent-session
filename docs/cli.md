@@ -47,7 +47,7 @@ away from the older `session_plan/` default.
 | `close <id> --status done\|dropped [--reason TEXT]`, `reopen <id> --reason TEXT` | Close or reopen (only a Session closed as done) |
 | `prune [--keep-days N] [--status done,dropped] [--dry-run]` | Retention cleanup |
 
-Run `vendor/bin/agent-session --help` for every command, and `vendor/bin/agent-session validation --help` for the validation options such as `--implementation-snapshot`.
+Run `vendor/bin/agent-session --help` for every command, and `vendor/bin/agent-session validation --help` for the validation options such as `--implementation-snapshot`. `vendor/bin/agent-session --version` prints the installed version.
 
 ## Relationship to the governed lifecycle
 

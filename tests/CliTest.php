@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentSession\Tests;
 
+use Composer\InstalledVersions;
 use PHPUnit\Framework\TestCase;
 use voku\AgentSession\Cli;
 use voku\AgentSession\SessionStatus;
@@ -57,6 +58,43 @@ final class CliTest extends TestCase
         self::assertStringContainsString('Usage:', $this->printed(['list', '--help', '--root', $this->root]));
         self::assertStringContainsString('Usage:', $this->printed(['start', '--task', 'TASK-1', '--root', $this->root, '--help']));
         self::assertSame([], (new SessionStore())->listing($this->root)->sessions);
+    }
+
+    public function testTheBinaryWithoutACommandPrintsTheHelp(): void
+    {
+        foreach ([[], ['--root=' . $this->root], ['--root', $this->root]] as $args) {
+            [$exit, $output] = $this->runBinary($args);
+
+            self::assertSame(0, $exit, $output);
+            self::assertStringContainsString('Usage:', $output);
+        }
+    }
+
+    public function testTheBinaryPrintsTheInstalledVersion(): void
+    {
+        $version = InstalledVersions::getPrettyVersion('voku/agent-session');
+        self::assertIsString($version);
+
+        self::assertSame([0, 'agent-session ' . $version], $this->runBinary(['--version']));
+    }
+
+    public function testTheVersionIsFoundThroughComposersProxyFromASubdirectory(): void
+    {
+        // A path repository: the package is linked, has no vendor of its own, and the current directory has none either.
+        $package = $this->root . '/package/bin';
+        mkdir($package, 0o775, true);
+        copy(dirname(__DIR__) . '/bin/agent-session', $package . '/agent-session');
+        $proxy = $this->root . '/proxy.php';
+        file_put_contents($proxy, sprintf(
+            "<?php\n\$GLOBALS['_composer_autoload_path'] = %s;\nreturn include %s;\n",
+            var_export(dirname(__DIR__) . '/vendor/autoload.php', true),
+            var_export($package . '/agent-session', true),
+        ));
+
+        exec('cd ' . escapeshellarg($package) . ' && ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($proxy) . ' --version 2>&1', $output, $exit);
+
+        self::assertSame(0, $exit, implode("\n", $output));
+        self::assertStringContainsString('agent-session ' . InstalledVersions::getPrettyVersion('voku/agent-session'), implode("\n", $output));
     }
 
     public function testAHelpFlagInThePlaceOfAValueIsThatValue(): void
@@ -374,6 +412,18 @@ final class CliTest extends TestCase
         self::assertSame(0, $exit);
 
         return $output;
+    }
+
+    /**
+     * @param list<string> $args
+     * @return array{int, string}
+     */
+    private function runBinary(array $args): array
+    {
+        $command = implode(' ', array_map('escapeshellarg', [PHP_BINARY, dirname(__DIR__) . '/bin/agent-session', ...$args]));
+        exec($command . ' 2>&1', $lines, $exit);
+
+        return [$exit, implode("\n", $lines)];
     }
 
     private function firstSessionId(): string

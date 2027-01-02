@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace voku\AgentSession;
 
+use Composer\InstalledVersions;
 use Throwable;
 
 /**
@@ -59,6 +60,11 @@ final class Cli
     {
         $tokens = $argv;
         array_shift($tokens);
+        $parsed = $this->parseOptions($tokens);
+        if ($parsed['arguments'] === [] && array_keys($parsed['options']) === ['root']) {
+            // The binary always passes --root, so this is a call without a command.
+            return $this->helpCommand();
+        }
         $command = array_shift($tokens) ?? 'help';
 
         // Asking for help must never run the command.
@@ -82,6 +88,7 @@ final class Cli
                 'validation' => $this->validationCommand($tokens),
                 'prune' => $this->pruneCommand($tokens),
                 'help', '--help', '-h' => $this->helpCommand(),
+                '--version' => $tokens === [] ? $this->versionCommand() : $this->unknownCommand($command),
                 default => $this->unknownCommand($command),
             };
         } catch (Throwable $e) {
@@ -441,6 +448,7 @@ final class Cli
 
         Usage:
           agent-session <command> [options]
+          agent-session --version
           Value-taking long options accept both --name=value and --name value.
 
         Commands:
@@ -463,6 +471,13 @@ final class Cli
           --root PATH   Sessions root directory (default: <cwd>/.agent-loop/sessions).
 
         TXT);
+
+        return 0;
+    }
+
+    private function versionCommand(): int
+    {
+        fwrite($this->out, 'agent-session ' . (InstalledVersions::getPrettyVersion('voku/agent-session') ?? 'unknown') . "\n");
 
         return 0;
     }
